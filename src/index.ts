@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 
 import medicalServicesRouter from "./routes/medical-services";
+import securityMiddleware from "./middleware/security";
 
 const app = express();
 const PORT = 8000;
@@ -18,6 +19,8 @@ app.use(
 );
 
 app.use(express.json());
+
+app.use(securityMiddleware);
 
 app.use("/api/v1/medical_services", medicalServicesRouter);
 
