@@ -1,7 +1,12 @@
+import AgentAPI from "apminsight";
+AgentAPI.config();
+
 import express from "express";
 import cors from "cors";
 
+import appointmentSlotsRouter from "./routes/appointment-slots";
 import medicalServicesRouter from "./routes/medical-services";
+import usersRouter from "./routes/users";
 import securityMiddleware from "./middleware/security";
 
 import { toNodeHandler } from "better-auth/node";
@@ -27,7 +32,9 @@ app.use(express.json());
 
 app.use(securityMiddleware);
 
-app.use("/api/medical_services", medicalServicesRouter);
+app.use("/api/appointment-slots", appointmentSlotsRouter);
+app.use("/api/medical-services", medicalServicesRouter);
+app.use("/api/users", usersRouter);
 
 app.get("/", (req, res) => {
   res.send("Hello, welcome to the MedHub API!");
