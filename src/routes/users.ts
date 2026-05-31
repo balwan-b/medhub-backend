@@ -1,7 +1,14 @@
 import express from "express";
 import { and, desc, eq, getTableColumns, ilike, or, sql } from "drizzle-orm";
 import { db } from "../db";
-import { roleEnum, user } from "../db/schema";
+import {
+  appointmentSlots,
+  bookings,
+  departments,
+  medicalServices,
+  roleEnum,
+  user,
+} from "../db/schema";
 
 const router = express.Router();
 
@@ -74,6 +81,335 @@ router.get("/", async (req, res) => {
   } catch (e) {
     console.error(`GET /users error: ${e}`);
     res.status(500).json({ error: "Failed to retrieve users" });
+  }
+});
+
+router.get("/:id", async (req, res) => {
+  try {
+    const userId = req.params.id;
+
+    const [userRecord] = await db.select().from(user).where(eq(user.id, userId));
+
+    if (!userRecord) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    res.status(200).json({ data: userRecord });
+  } catch (error) {
+    console.error("GET /users/:id error:", error);
+    res.status(500).json({ message: "Failed to fetch user" });
+  }
+});
+
+router.get("/:id/departments", async (req, res) => {
+  try {
+    const userId = req.params.id;
+    const { page = 1, limit = 10 } = req.query;
+
+    const [userRecord] = await db
+      .select({ id: user.id, role: user.role })
+      .from(user)
+      .where(eq(user.id, userId));
+
+    if (!userRecord) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    if (userRecord.role !== "doctor" && userRecord.role !== "patient") {
+      return res.status(200).json({
+        data: [],
+        pagination: { page: 1, limit: 0, total: 0, totalPages: 0 },
+      });
+    }
+
+    const currentPage = Math.max(1, Number(page) || 1);
+    const limitPerPage = Math.min(Math.max(1, Number(limit) || 10), 100);
+    const offset = (currentPage - 1) * limitPerPage;
+
+    const countResult =
+      userRecord.role === "doctor"
+        ? await db
+            .select({ count: sql<number>`count(distinct ${departments.id})` })
+            .from(departments)
+            .leftJoin(medicalServices, eq(medicalServices.departmentId, departments.id))
+            .leftJoin(appointmentSlots, eq(appointmentSlots.serviceId, medicalServices.id))
+            .where(eq(appointmentSlots.doctorId, userId))
+        : await db
+            .select({ count: sql<number>`count(distinct ${departments.id})` })
+            .from(departments)
+            .leftJoin(medicalServices, eq(medicalServices.departmentId, departments.id))
+            .leftJoin(appointmentSlots, eq(appointmentSlots.serviceId, medicalServices.id))
+            .leftJoin(bookings, eq(bookings.slotId, appointmentSlots.id))
+            .where(eq(bookings.patientId, userId));
+
+    const totalCount = countResult[0]?.count ?? 0;
+
+    const departmentList =
+      userRecord.role === "doctor"
+        ? await db
+            .select({ ...getTableColumns(departments) })
+            .from(departments)
+            .leftJoin(medicalServices, eq(medicalServices.departmentId, departments.id))
+            .leftJoin(appointmentSlots, eq(appointmentSlots.serviceId, medicalServices.id))
+            .where(eq(appointmentSlots.doctorId, userId))
+            .groupBy(
+              departments.id,
+              departments.code,
+              departments.name,
+              departments.description,
+              departments.createdAt,
+              departments.updatedAt,
+            )
+            .orderBy(desc(departments.createdAt))
+            .limit(limitPerPage)
+            .offset(offset)
+        : await db
+            .select({ ...getTableColumns(departments) })
+            .from(departments)
+            .leftJoin(medicalServices, eq(medicalServices.departmentId, departments.id))
+            .leftJoin(appointmentSlots, eq(appointmentSlots.serviceId, medicalServices.id))
+            .leftJoin(bookings, eq(bookings.slotId, appointmentSlots.id))
+            .where(eq(bookings.patientId, userId))
+            .groupBy(
+              departments.id,
+              departments.code,
+              departments.name,
+              departments.description,
+              departments.createdAt,
+              departments.updatedAt,
+            )
+            .orderBy(desc(departments.createdAt))
+            .limit(limitPerPage)
+            .offset(offset);
+
+    res.status(200).json({
+      data: departmentList,
+      pagination: {
+        page: currentPage,
+        limit: limitPerPage,
+        total: totalCount,
+        totalPages: Math.ceil(totalCount / limitPerPage),
+      },
+    });
+  } catch (error) {
+    console.error("GET /users/:id/departments error:", error);
+    res.status(500).json({ message: "Failed to fetch user departments" });
+  }
+});
+
+router.get("/:id/medical-services", async (req, res) => {
+  try {
+    const userId = req.params.id;
+    const { page = 1, limit = 10 } = req.query;
+
+    const [userRecord] = await db
+      .select({ id: user.id, role: user.role })
+      .from(user)
+      .where(eq(user.id, userId));
+
+    if (!userRecord) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    if (userRecord.role !== "doctor" && userRecord.role !== "patient") {
+      return res.status(200).json({
+        data: [],
+        pagination: { page: 1, limit: 0, total: 0, totalPages: 0 },
+      });
+    }
+
+    const currentPage = Math.max(1, Number(page) || 1);
+    const limitPerPage = Math.min(Math.max(1, Number(limit) || 10), 100);
+    const offset = (currentPage - 1) * limitPerPage;
+
+    const countResult =
+      userRecord.role === "doctor"
+        ? await db
+            .select({ count: sql<number>`count(distinct ${medicalServices.id})` })
+            .from(medicalServices)
+            .leftJoin(appointmentSlots, eq(appointmentSlots.serviceId, medicalServices.id))
+            .where(eq(appointmentSlots.doctorId, userId))
+        : await db
+            .select({ count: sql<number>`count(distinct ${medicalServices.id})` })
+            .from(medicalServices)
+            .leftJoin(appointmentSlots, eq(appointmentSlots.serviceId, medicalServices.id))
+            .leftJoin(bookings, eq(bookings.slotId, appointmentSlots.id))
+            .where(eq(bookings.patientId, userId));
+
+    const totalCount = countResult[0]?.count ?? 0;
+
+    const services =
+      userRecord.role === "doctor"
+        ? await db
+            .select({
+              ...getTableColumns(medicalServices),
+              department: { ...getTableColumns(departments) },
+            })
+            .from(medicalServices)
+            .leftJoin(departments, eq(medicalServices.departmentId, departments.id))
+            .leftJoin(appointmentSlots, eq(appointmentSlots.serviceId, medicalServices.id))
+            .where(eq(appointmentSlots.doctorId, userId))
+            .groupBy(
+              medicalServices.id,
+              medicalServices.departmentId,
+              medicalServices.name,
+              medicalServices.code,
+              medicalServices.description,
+              medicalServices.createdAt,
+              medicalServices.updatedAt,
+              departments.id,
+              departments.code,
+              departments.name,
+              departments.description,
+              departments.createdAt,
+              departments.updatedAt,
+            )
+            .orderBy(desc(medicalServices.createdAt))
+            .limit(limitPerPage)
+            .offset(offset)
+        : await db
+            .select({
+              ...getTableColumns(medicalServices),
+              department: { ...getTableColumns(departments) },
+            })
+            .from(medicalServices)
+            .leftJoin(departments, eq(medicalServices.departmentId, departments.id))
+            .leftJoin(appointmentSlots, eq(appointmentSlots.serviceId, medicalServices.id))
+            .leftJoin(bookings, eq(bookings.slotId, appointmentSlots.id))
+            .where(eq(bookings.patientId, userId))
+            .groupBy(
+              medicalServices.id,
+              medicalServices.departmentId,
+              medicalServices.name,
+              medicalServices.code,
+              medicalServices.description,
+              medicalServices.createdAt,
+              medicalServices.updatedAt,
+              departments.id,
+              departments.code,
+              departments.name,
+              departments.description,
+              departments.createdAt,
+              departments.updatedAt,
+            )
+            .orderBy(desc(medicalServices.createdAt))
+            .limit(limitPerPage)
+            .offset(offset);
+
+    res.status(200).json({
+      data: services,
+      pagination: {
+        page: currentPage,
+        limit: limitPerPage,
+        total: totalCount,
+        totalPages: Math.ceil(totalCount / limitPerPage),
+      },
+    });
+  } catch (error) {
+    console.error("GET /users/:id/medical-services error:", error);
+    res.status(500).json({ message: "Failed to fetch user medical services" });
+  }
+});
+
+router.get("/:id/appointment-slots", async (req, res) => {
+  try {
+    const userId = req.params.id;
+    const { page = 1, limit = 10 } = req.query;
+
+    const [userRecord] = await db
+      .select({ id: user.id, role: user.role })
+      .from(user)
+      .where(eq(user.id, userId));
+
+    if (!userRecord) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    if (userRecord.role !== "doctor" && userRecord.role !== "patient") {
+      return res.status(200).json({
+        data: [],
+        pagination: { page: 1, limit: 0, total: 0, totalPages: 0 },
+      });
+    }
+
+    const currentPage = Math.max(1, Number(page) || 1);
+    const limitPerPage = Math.min(Math.max(1, Number(limit) || 10), 100);
+    const offset = (currentPage - 1) * limitPerPage;
+
+    const countResult =
+      userRecord.role === "doctor"
+        ? await db
+            .select({ count: sql<number>`count(distinct ${appointmentSlots.id})` })
+            .from(appointmentSlots)
+            .where(eq(appointmentSlots.doctorId, userId))
+        : await db
+            .select({ count: sql<number>`count(distinct ${appointmentSlots.id})` })
+            .from(appointmentSlots)
+            .leftJoin(bookings, eq(bookings.slotId, appointmentSlots.id))
+            .where(eq(bookings.patientId, userId));
+
+    const totalCount = countResult[0]?.count ?? 0;
+
+    const slots =
+      userRecord.role === "doctor"
+        ? await db
+            .select({
+              ...getTableColumns(appointmentSlots),
+              medicalService: { ...getTableColumns(medicalServices) },
+            })
+            .from(appointmentSlots)
+            .leftJoin(medicalServices, eq(appointmentSlots.serviceId, medicalServices.id))
+            .where(eq(appointmentSlots.doctorId, userId))
+            .orderBy(desc(appointmentSlots.createdAt))
+            .limit(limitPerPage)
+            .offset(offset)
+        : await db
+            .select({
+              ...getTableColumns(appointmentSlots),
+              medicalService: { ...getTableColumns(medicalServices) },
+            })
+            .from(appointmentSlots)
+            .leftJoin(medicalServices, eq(appointmentSlots.serviceId, medicalServices.id))
+            .leftJoin(bookings, eq(bookings.slotId, appointmentSlots.id))
+            .where(eq(bookings.patientId, userId))
+            .groupBy(
+              appointmentSlots.id,
+              appointmentSlots.serviceId,
+              appointmentSlots.doctorId,
+              appointmentSlots.portalCode,
+              appointmentSlots.name,
+              appointmentSlots.bannerCldPubId,
+              appointmentSlots.bannerUrl,
+              appointmentSlots.capacity,
+              appointmentSlots.description,
+              appointmentSlots.status,
+              appointmentSlots.schedules,
+              appointmentSlots.createdAt,
+              appointmentSlots.updatedAt,
+              medicalServices.id,
+              medicalServices.departmentId,
+              medicalServices.name,
+              medicalServices.code,
+              medicalServices.description,
+              medicalServices.createdAt,
+              medicalServices.updatedAt,
+            )
+            .orderBy(desc(appointmentSlots.createdAt))
+            .limit(limitPerPage)
+            .offset(offset);
+
+    res.status(200).json({
+      data: slots,
+      pagination: {
+        page: currentPage,
+        limit: limitPerPage,
+        total: totalCount,
+        totalPages: Math.ceil(totalCount / limitPerPage),
+      },
+    });
+  } catch (error) {
+    console.error("GET /users/:id/appointment-slots error:", error);
+    res.status(500).json({ message: "Failed to fetch user appointment slots" });
   }
 });
 

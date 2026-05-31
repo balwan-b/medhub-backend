@@ -5,7 +5,10 @@ import express from "express";
 import cors from "cors";
 
 import appointmentSlotsRouter from "./routes/appointment-slots";
+import bookingsRouter from "./routes/bookings";
+import departmentsRouter from "./routes/departments";
 import medicalServicesRouter from "./routes/medical-services";
+import statsRouter from "./routes/stats";
 import usersRouter from "./routes/users";
 import securityMiddleware from "./middleware/security";
 
@@ -30,10 +33,13 @@ app.all("/api/auth/*splat", toNodeHandler(auth));
 
 app.use(express.json());
 
-app.use(securityMiddleware);
+// app.use(securityMiddleware);
 
 app.use("/api/appointment-slots", appointmentSlotsRouter);
+app.use("/api/bookings", bookingsRouter);
+app.use("/api/departments", departmentsRouter);
 app.use("/api/medical-services", medicalServicesRouter);
+app.use("/api/stats", statsRouter);
 app.use("/api/users", usersRouter);
 
 app.get("/", (req, res) => {

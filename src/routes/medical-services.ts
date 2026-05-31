@@ -85,4 +85,59 @@ router.get("/", async (req, res) => {
   }
 });
 
+router.post("/", async (req, res) => {
+  try {
+    const { departmentId, code, name, description } = req.body;
+
+    if (!departmentId || !code || !name) {
+      return res
+        .status(400)
+        .json({ message: "departmentId, code and name are required" });
+    }
+
+    const [createdService] = await db
+      .insert(medicalServices)
+      .values({
+        departmentId: Number(departmentId),
+        code,
+        name,
+        description,
+      })
+      .returning({ id: medicalServices.id });
+
+    res.status(201).json({ data: createdService });
+  } catch (e) {
+    console.error(`POST /medical-services error: ${e}`);
+    res.status(500).json({ message: "Failed to create medical service" });
+  }
+});
+
+router.get("/:id", async (req, res) => {
+  try {
+    const serviceId = Number(req.params.id);
+
+    if (!Number.isFinite(serviceId)) {
+      return res.status(400).json({ message: "Invalid medical service id" });
+    }
+
+    const [service] = await db
+      .select({
+        ...getTableColumns(medicalServices),
+        department: { ...getTableColumns(departments) },
+      })
+      .from(medicalServices)
+      .leftJoin(departments, eq(medicalServices.departmentId, departments.id))
+      .where(eq(medicalServices.id, serviceId));
+
+    if (!service) {
+      return res.status(404).json({ message: "Medical service not found" });
+    }
+
+    res.status(200).json({ data: service });
+  } catch (e) {
+    console.error(`GET /medical-services/:id error: ${e}`);
+    res.status(500).json({ message: "Failed to retrieve medical service" });
+  }
+});
+
 export default router;

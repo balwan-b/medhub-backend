@@ -1,1 +1,5 @@
-{"licenseKey":"hzEJGZkirbXbDL6F5KoA666ULNhsse3CDsiGryb0TwNSp74577tkwVU3xTtMWhSU","appName":"MedHub Backend","port":10000}
+{
+  "licenseKey": "hzEJGZkirbXbDL6F5KoA666ULNhsse3CDsiGryb0TwNSp74577tkwVU3xTtMWhSU",
+  "appName": "MedHub Backend",
+  "port": 8000
+}
