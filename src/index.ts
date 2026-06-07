@@ -11,9 +11,16 @@ import medicalServicesRouter from "./routes/medical-services";
 import statsRouter from "./routes/stats";
 import usersRouter from "./routes/users";
 import securityMiddleware from "./middleware/security";
+import {
+  attachAuthenticatedUser,
+  attachRequestId,
+  blockAdminSelfSignup,
+} from "./middleware/request-context";
 
 import { toNodeHandler } from "better-auth/node";
 import { auth } from "./lib/auth";
+import { AppError, buildClientErrorResponse } from "./lib/http";
+import { auditError } from "./lib/audit";
 
 const app = express();
 const PORT = 8000;
@@ -29,11 +36,15 @@ app.use(
   }),
 );
 
+app.use(express.json());
+app.use(attachRequestId);
+app.use(attachAuthenticatedUser);
+
+app.use("/api/auth/sign-up/email", blockAdminSelfSignup);
+
 app.all("/api/auth/*splat", toNodeHandler(auth));
 
-app.use(express.json());
-
-// app.use(securityMiddleware);
+app.use(securityMiddleware);
 
 app.use("/api/appointment-slots", appointmentSlotsRouter);
 app.use("/api/bookings", bookingsRouter);
@@ -44,6 +55,24 @@ app.use("/api/users", usersRouter);
 
 app.get("/", (req, res) => {
   res.send("Hello, welcome to the MedHub API!");
+});
+
+app.use((err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const normalizedError =
+    err instanceof AppError
+      ? err
+      : new AppError(
+          500,
+          "INTERNAL_ERROR",
+          "An unexpected clinical system error occurred.",
+        );
+
+  auditError(req, "UNHANDLED_REQUEST_FAILURE", err, "express", {
+    normalizedCode: normalizedError.code,
+  });
+
+  const response = buildClientErrorResponse(normalizedError);
+  res.status(response.statusCode).json(response.body);
 });
 
 app.listen(PORT, () => {
