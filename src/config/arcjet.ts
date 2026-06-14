@@ -1,11 +1,15 @@
 import arcjet, { shield, detectBot } from "@arcjet/node";
 
-if (!process.env.ARCJET_KEY && process.env.NODE_ENV !== "test") {
+export const isArcjetEnabled =
+  process.env.NODE_ENV !== "test" &&
+  process.env.ARCJET_ENABLED === "true";
+
+if (isArcjetEnabled && !process.env.ARCJET_KEY) {
   throw new Error("ARCJET_KEY env is required");
 }
 
 const aj = arcjet({
-  key: process.env.ARCJET_KEY!,
+  key: process.env.ARCJET_KEY ?? "disabled-in-development",
   rules: [
     shield({ mode: "LIVE" }),
     detectBot({

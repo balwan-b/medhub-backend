@@ -53,8 +53,8 @@ test("parseAppointmentSlotCreateInput normalizes valid appointment slot payloads
     description: "  Review clinic for follow-up patients. ",
     capacity: 12,
     status: "active",
-    bannerUrl: "https://res.cloudinary.com/demo/image/upload/v1/slot-banner.jpg",
-    bannerCldPubId: "slots/banner-1",
+    bannerUrl: "https://res.cloudinary.com/demo/image/upload/v1/uploads/banner-1.jpg",
+    bannerCldPubId: "uploads/banner-1",
     schedules: [{ day: "monday", startTime: "09:00", endTime: "12:00" }],
   });
 
@@ -80,8 +80,8 @@ test("createAppointmentSlotRecord rejects unknown medical services", async () =>
             description: "Clinical review block",
             capacity: 12,
             status: "active",
-            bannerUrl: "https://res.cloudinary.com/demo/image/upload/v1/slot-banner.jpg",
-            bannerCldPubId: "slots/banner-1",
+            bannerUrl: "https://res.cloudinary.com/demo/image/upload/v1/uploads/banner-1.jpg",
+            bannerCldPubId: "uploads/banner-1",
             schedules: [],
           }),
         (error: unknown) => {
@@ -109,8 +109,8 @@ test("createAppointmentSlotRecord rejects invalid doctor assignments", async () 
             description: "Clinical review block",
             capacity: 12,
             status: "active",
-            bannerUrl: "https://res.cloudinary.com/demo/image/upload/v1/slot-banner.jpg",
-            bannerCldPubId: "slots/banner-1",
+            bannerUrl: "https://res.cloudinary.com/demo/image/upload/v1/uploads/banner-1.jpg",
+            bannerCldPubId: "uploads/banner-1",
             schedules: [],
           }),
         (error: unknown) => {

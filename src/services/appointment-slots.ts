@@ -27,6 +27,7 @@ import {
   sanitizeOptionalText,
   sanitizeSearchTerm,
   sanitizeText,
+  validateCloudinaryAssetReference,
   validateSchedules,
 } from "../lib/validation.js";
 
@@ -210,7 +211,13 @@ export const validateAppointmentSlotDependencies = async (
   }
 };
 
-export const parseAppointmentSlotCreateInput = (body: Record<string, unknown>) => ({
+export const parseAppointmentSlotCreateInput = (body: Record<string, unknown>) => {
+  const media = validateCloudinaryAssetReference({
+    url: body.bannerUrl,
+    publicId: body.bannerCldPubId,
+  });
+
+  return {
   serviceId: parsePositiveInt(body.serviceId, "serviceId", { maximum: 1_000_000 }),
   name: sanitizeText(body.name, {
     field: "name",
@@ -229,17 +236,8 @@ export const parseAppointmentSlotCreateInput = (body: Record<string, unknown>) =
     fallback: 20,
   }),
   status: assertAppointmentSlotStatus(body.status ?? APPOINTMENT_SLOT_STATUSES[0]),
-  bannerUrl: sanitizeOptionalText(body.bannerUrl, {
-    field: "bannerUrl",
-    min: FIELD_LIMITS.bannerUrl.min,
-    max: FIELD_LIMITS.bannerUrl.max,
-    pattern: TEXT_PATTERNS.cloudinaryDeliveryUrl,
-  }),
-  bannerCldPubId: sanitizeOptionalText(body.bannerCldPubId, {
-    field: "bannerCldPubId",
-    min: FIELD_LIMITS.cloudinaryPublicId.min,
-    max: FIELD_LIMITS.cloudinaryPublicId.max,
-    pattern: TEXT_PATTERNS.cloudinaryPublicId,
-  }),
+  bannerUrl: media.url,
+  bannerCldPubId: media.publicId,
   schedules: validateSchedules(body.schedules),
-});
+  };
+};

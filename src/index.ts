@@ -14,7 +14,7 @@ import securityMiddleware from "./middleware/security";
 import {
   attachAuthenticatedUser,
   attachRequestId,
-  blockAdminSelfSignup,
+  blockPrivilegedSelfSignup,
 } from "./middleware/request-context";
 
 import { toNodeHandler } from "better-auth/node";
@@ -40,11 +40,11 @@ app.use(express.json());
 app.use(attachRequestId);
 app.use(attachAuthenticatedUser);
 
-app.use("/api/auth/sign-up/email", blockAdminSelfSignup);
+app.use(securityMiddleware);
+
+app.use("/api/auth/sign-up/email", blockPrivilegedSelfSignup);
 
 app.all("/api/auth/*splat", toNodeHandler(auth));
-
-app.use(securityMiddleware);
 
 app.use("/api/appointment-slots", appointmentSlotsRouter);
 app.use("/api/bookings", bookingsRouter);
@@ -55,6 +55,14 @@ app.use("/api/users", usersRouter);
 
 app.get("/", (req, res) => {
   res.send("Hello, welcome to the MedHub API!");
+});
+
+app.get("/api/health", (_req, res) => {
+  res.status(200).json({
+    data: {
+      status: "ok",
+    },
+  });
 });
 
 app.use((err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {

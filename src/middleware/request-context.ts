@@ -37,7 +37,7 @@ export const attachAuthenticatedUser = async (
   }
 };
 
-export const blockAdminSelfSignup = (
+export const blockPrivilegedSelfSignup = (
   req: Request,
   res: Response,
   next: NextFunction,
@@ -45,13 +45,14 @@ export const blockAdminSelfSignup = (
   try {
     const role = typeof req.body?.role === "string" ? req.body.role : "patient";
 
-    if (role === "admin") {
-      auditWarn(req, "ADMIN_SIGNUP_BLOCKED", "auth_registration", {
+    if (role === "admin" || role === "doctor") {
+      auditWarn(req, "PRIVILEGED_SIGNUP_BLOCKED", "auth_registration", {
         requestedRole: role,
       });
       return res.status(403).json({
-        code: "ADMIN_SELF_SIGNUP_DISABLED",
-        message: "Administrator registration is not available through public signup.",
+        code: "PRIVILEGED_SELF_SIGNUP_DISABLED",
+        message:
+          "Staff and administrator accounts are provisioned internally and are not available through public signup.",
       });
     }
 

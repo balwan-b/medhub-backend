@@ -62,15 +62,13 @@ test("doctors cannot create or join bookings for patients", () => {
   );
 });
 
-test("doctors cannot access the global overview stats report", () => {
-  assert.throws(
-    () =>
-      assertCanReadStatsReport(
-        makeRequest({ id: "doc_123", role: "doctor" }),
-        "overview",
-      ),
-    /not allowed to access this analytics report/i,
+test("doctors can access the scoped overview stats report", () => {
+  const actor = assertCanReadStatsReport(
+    makeRequest({ id: "doc_123", role: "doctor" }),
+    "overview",
   );
+
+  assert.equal(actor.role, "doctor");
 });
 
 test("doctors can access scoped chart analytics", () => {

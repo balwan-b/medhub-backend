@@ -6,6 +6,7 @@ import {
   normalizePortalCode,
   parsePositiveInt,
   sanitizeText,
+  validateCloudinaryAssetReference,
   validateSchedules,
 } from "./validation.js";
 
@@ -75,4 +76,37 @@ test("validateSchedules accepts normalized clinical availability entries", () =>
       endTime: "13:00",
     },
   ]);
+});
+
+test("validateCloudinaryAssetReference accepts matching Cloudinary assets", () => {
+  const asset = validateCloudinaryAssetReference(
+    {
+      url: "https://res.cloudinary.com/demo/image/upload/v1/uploads/clinic-banner.webp",
+      publicId: "uploads/clinic-banner",
+    },
+    {
+      cloudName: "demo",
+    },
+  );
+
+  assert.deepEqual(asset, {
+    url: "https://res.cloudinary.com/demo/image/upload/v1/uploads/clinic-banner.webp",
+    publicId: "uploads/clinic-banner",
+  });
+});
+
+test("validateCloudinaryAssetReference rejects mismatched public ids", () => {
+  assert.throws(
+    () =>
+      validateCloudinaryAssetReference(
+        {
+          url: "https://res.cloudinary.com/demo/image/upload/v1/uploads/clinic-banner.webp",
+          publicId: "uploads/other-banner",
+        },
+        {
+          cloudName: "demo",
+        },
+      ),
+    /does not match/i,
+  );
 });

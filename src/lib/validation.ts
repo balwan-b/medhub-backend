@@ -132,6 +132,110 @@ export const createPortalCode = () => {
   return Array.from({ length: 7 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
 };
 
+const escapeRegExp = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export const validateCloudinaryAssetReference = (
+  asset: {
+    url: unknown;
+    publicId: unknown;
+  },
+  {
+    fieldPrefix = "banner",
+    expectedFolder = "uploads",
+    cloudName = process.env.CLOUDINARY_CLOUD_NAME,
+  }: {
+    fieldPrefix?: string;
+    expectedFolder?: string;
+    cloudName?: string;
+  } = {},
+) => {
+  const url = sanitizeOptionalText(asset.url, {
+    field: `${fieldPrefix}Url`,
+    min: FIELD_LIMITS.bannerUrl.min,
+    max: FIELD_LIMITS.bannerUrl.max,
+    pattern: TEXT_PATTERNS.cloudinaryDeliveryUrl,
+  });
+  const publicId = sanitizeOptionalText(asset.publicId, {
+    field: `${fieldPrefix}CldPubId`,
+    min: FIELD_LIMITS.cloudinaryPublicId.min,
+    max: FIELD_LIMITS.cloudinaryPublicId.max,
+    pattern: TEXT_PATTERNS.cloudinaryPublicId,
+  });
+
+  if (!url && !publicId) {
+    return {
+      url: null,
+      publicId: null,
+    };
+  }
+
+  if (!url || !publicId) {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      "Clinical media references must include both a delivery URL and Cloudinary asset ID.",
+    );
+  }
+
+  let parsedUrl: URL;
+
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      `${fieldPrefix}Url must be a valid Cloudinary delivery URL.`,
+    );
+  }
+
+  if (parsedUrl.protocol !== "https:" || parsedUrl.hostname !== "res.cloudinary.com") {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      `${fieldPrefix}Url must use the approved Cloudinary delivery host.`,
+    );
+  }
+
+  const pathParts = parsedUrl.pathname.split("/").filter(Boolean);
+  const assetCloudName = pathParts[0];
+
+  if (cloudName && assetCloudName !== cloudName) {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      `${fieldPrefix}Url does not belong to the configured Cloudinary cloud.`,
+    );
+  }
+
+  if (expectedFolder && !publicId.startsWith(`${expectedFolder}/`)) {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      `${fieldPrefix}CldPubId must be stored in the approved Cloudinary folder.`,
+    );
+  }
+
+  const publicIdPattern = new RegExp(
+    `/${escapeRegExp(publicId)}(?:\\.[A-Za-z0-9]+)?$`,
+    "i",
+  );
+
+  if (!publicIdPattern.test(parsedUrl.pathname)) {
+    throw new AppError(
+      400,
+      "VALIDATION_ERROR",
+      `${fieldPrefix}Url does not match the provided Cloudinary asset ID.`,
+    );
+  }
+
+  return {
+    url,
+    publicId,
+  };
+};
+
 const VALID_DAYS = [
   "monday",
   "tuesday",

@@ -1,10 +1,11 @@
 import type { Request, Response, NextFunction } from "express";
-import aj from "../config/arcjet";
+import aj, { isArcjetEnabled } from "../config/arcjet";
 import { ArcjetNodeRequest, slidingWindow } from "@arcjet/node";
 import { auditError, auditInfo, auditWarn, maskUserId } from "../lib/audit.js";
 
 type RateLimitRole = "admin" | "doctor" | "patient" | "guest";
 type RouteClass =
+  | "auth-session"
   | "high-risk-booking"
   | "moderate-risk-mutation"
   | "medium-risk-read"
@@ -32,6 +33,10 @@ export type SecurityContext = {
 export const classifyRoute = (req: Request): RouteClass => {
   const path = (req.baseUrl || req.path || req.originalUrl || "").toLowerCase();
   const method = req.method.toUpperCase();
+
+  if (method === "GET" && path.startsWith("/api/auth/get-session")) {
+    return "auth-session";
+  }
 
   if (method === "POST" && (path.startsWith("/api/bookings") || path === "/bookings")) {
     return "high-risk-booking";
@@ -122,6 +127,12 @@ const getMaskedIp = (req: Request) => {
 
 export const resolveWindowPolicy = ({ routeClass, role, intent, sensitivity, targetScope }: SecurityContext) => {
   switch (routeClass) {
+    case "auth-session":
+      return {
+        interval: "1m" as const,
+        max: role === "guest" ? 45 : role === "admin" ? 120 : 90,
+        message: "Session checks are temporarily rate limited. Please retry shortly.",
+      };
     case "high-risk-booking":
       return {
         interval: "1m" as const,
@@ -189,7 +200,9 @@ const securityMiddleware = async (
   res: Response,
   next: NextFunction,
 ) => {
-  if (process.env.NODE_ENV === "test") return next();
+  if (!isArcjetEnabled) {
+    return next();
+  }
 
   try {
     const context = resolveSecurityContext(req);

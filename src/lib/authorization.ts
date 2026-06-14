@@ -203,7 +203,7 @@ export const assertCanReadAppointmentSlot = (
 };
 
 export const requireClinicalServiceManager = (req: Request, action: string) =>
-  requireAnyRole(req, ["admin", "doctor"] as const, action);
+  requireAnyRole(req, ["admin"] as const, action);
 
 export const requireDepartmentManager = (req: Request, action: string) =>
   requireAnyRole(req, ["admin"] as const, action);
@@ -221,7 +221,7 @@ export const assertCanReadStatsReport = (
     return actor;
   }
 
-  if (actor.role === "doctor" && report !== "overview") {
+  if (actor.role === "doctor") {
     return actor;
   }
 
