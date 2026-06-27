@@ -1,13 +1,17 @@
 import express from "express";
 import {
-  auditError,
   auditInfo,
   auditWarn,
   maskPortalCode,
   maskUserId,
 } from "../lib/audit.js";
+import { asyncHandler } from "../lib/async-handler.js";
+import {
+  buildPaginatedResponse,
+  buildDataResponse,
+} from "../lib/api-response.js";
 import { resolveAuthorizedPatientId } from "../lib/authorization.js";
-import { AppError, asAppError, buildClientErrorResponse } from "../lib/http.js";
+import { AppError } from "../lib/http.js";
 import {
   normalizePortalCode,
   parsePositiveInt,
@@ -21,8 +25,9 @@ import {
 
 const router = express.Router();
 
-router.get("/", async (req, res) => {
-  try {
+router.get(
+  "/",
+  asyncHandler(async (req, res) => {
     const result = await listBookingsForActor(req);
 
     auditInfo(req, "BOOKINGS_LIST_READ", "booking", {
@@ -31,17 +36,25 @@ router.get("/", async (req, res) => {
       limit: result.pagination.limit,
     });
 
-    res.status(200).json(result);
-  } catch (error) {
-    auditError(req, "BOOKINGS_LIST_FAILED", error, "booking");
-    const response = buildClientErrorResponse(asAppError(error));
-    res.status(response.statusCode).json(response.body);
-  }
-});
+    res
+      .status(200)
+      .json(
+        buildPaginatedResponse(
+          result.data,
+          result.pagination.page,
+          result.pagination.limit,
+          result.pagination.total,
+        ),
+      );
+  }),
+);
 
-router.post("/", async (req, res) => {
-  try {
-    const slotId = parsePositiveInt(req.body?.slotId, "slotId", { maximum: 1_000_000 });
+router.post(
+  "/",
+  asyncHandler(async (req, res) => {
+    const slotId = parsePositiveInt(req.body?.slotId, "slotId", {
+      maximum: 1_000_000,
+    });
     const requestedPatientId =
       req.body?.patientId != null
         ? validateIdentifier(req.body?.patientId, "patientId")
@@ -52,7 +65,10 @@ router.post("/", async (req, res) => {
       slotId,
       patientId: maskUserId(patientId),
     });
-    const { booking, bookingId } = await createBookingForSlot(slotId, patientId);
+    const { booking, bookingId } = await createBookingForSlot(
+      slotId,
+      patientId,
+    );
 
     auditInfo(req, "BOOKING_CREATED", "booking", {
       bookingId,
@@ -60,16 +76,13 @@ router.post("/", async (req, res) => {
       patientId: maskUserId(patientId),
     });
 
-    res.status(201).json({ data: booking });
-  } catch (error) {
-    auditError(req, "BOOKING_CREATE_FAILED", error, "booking");
-    const response = buildClientErrorResponse(asAppError(error));
-    res.status(response.statusCode).json(response.body);
-  }
-});
+    res.status(201).json(buildDataResponse(booking));
+  }),
+);
 
-router.post("/join", async (req, res) => {
-  try {
+router.post(
+  "/join",
+  asyncHandler(async (req, res) => {
     const portalCode = normalizePortalCode(req.body?.portalCode);
     const requestedPatientId =
       req.body?.patientId != null
@@ -92,12 +105,8 @@ router.post("/join", async (req, res) => {
       patientId: maskUserId(patientId),
     });
 
-    res.status(201).json({ data: booking });
-  } catch (error) {
-    auditError(req, "BOOKING_JOIN_FAILED", error, "booking");
-    const response = buildClientErrorResponse(asAppError(error));
-    res.status(response.statusCode).json(response.body);
-  }
-});
+    res.status(201).json(buildDataResponse(booking));
+  }),
+);
 
 export default router;

@@ -1,9 +1,8 @@
 import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
-import type { PoolClient } from "pg";
 import type { Request } from "express";
 
 import { db } from "../db/index.js";
-import { pgPool } from "../db/pg.js";
+import { pgDb } from "../db/pg.js";
 import {
   appointmentSlots,
   bookings,
@@ -145,106 +144,93 @@ const getExistingBookingId = async (slotId: number, patientId: string) => {
   return existingBooking?.id ?? null;
 };
 
-const performBookingTransaction = async (
-  slotId: number,
-  patientId: string,
-  client: PoolClient,
-) => {
-  await client.query("begin isolation level serializable");
-
-  try {
-    const slotResult = await client.query<{
-      id: number;
-      capacity: number;
-      status: "active" | "inactive" | "archived";
-    }>(
-      `
-        select id, capacity, status
-        from appointment_slots
-        where id = $1
-        for update
-      `,
-      [slotId],
-    );
-
-    const slot = slotResult.rows[0];
-
-    if (!slot) {
-      throw new AppError(404, "APPOINTMENT_SLOT_NOT_FOUND", "Appointment slot not found.");
-    }
-
-    if (!isBookableAppointmentSlot(slot.status)) {
-      throw new AppError(
-        409,
-        "APPOINTMENT_SLOT_UNAVAILABLE",
-        "This appointment slot is not currently available for booking.",
-      );
-    }
-
-    const duplicateResult = await client.query<{ id: number }>(
-      `
-        select id
-        from bookings
-        where slot_id = $1 and patient_id = $2
-        limit 1
-      `,
-      [slotId, patientId],
-    );
-
-    if (duplicateResult.rows[0]) {
-      throw new AppError(
-        409,
-        "BOOKING_ALREADY_EXISTS",
-        "The patient is already booked into this appointment slot.",
-      );
-    }
-
-    const occupancyResult = await client.query<{ count: string }>(
-      `
-        select count(*)::text as count
-        from bookings
-        where slot_id = $1
-      `,
-      [slotId],
-    );
-
-    const occupancy = Number(occupancyResult.rows[0]?.count ?? 0);
-
-    if (occupancy >= slot.capacity) {
-      throw new AppError(
-        409,
-        "APPOINTMENT_SLOT_FULL",
-        "This appointment slot has reached its clinical booking capacity.",
-      );
-    }
-
-    const insertResult = await client.query<{ id: number }>(
-      `
-        insert into bookings (slot_id, patient_id)
-        values ($1, $2)
-        returning id
-      `,
-      [slotId, patientId],
-    );
-
-    await client.query("commit");
-    return insertResult.rows[0]?.id ?? null;
-  } catch (error) {
-    await client.query("rollback");
-    throw error;
-  }
-};
-
 const isRetryableSerializationFailure = (error: unknown) =>
   typeof error === "object" &&
   error !== null &&
   "code" in error &&
   (error as { code?: string }).code === "40001";
 
+/**
+ * Performs the booking within a SERIALIZABLE Drizzle transaction.
+ *
+ * `db` uses the neon-http adapter for regular queries, but that adapter does
+ * not support transactions. `pgDb` is still a Drizzle client, just backed by
+ * node-postgres so we can preserve typed transactional writes here.
+ *
+ * The slot row is locked with FOR UPDATE to prevent concurrent over-booking.
+ */
+const performBookingTransaction = async (
+  slotId: number,
+  patientId: string,
+): Promise<number | null> => {
+  return pgDb.transaction(
+    async (tx) => {
+      // Lock the slot row to prevent concurrent booking races
+      const [slot] = await tx
+        .select({
+          id: appointmentSlots.id,
+          capacity: appointmentSlots.capacity,
+          status: appointmentSlots.status,
+        })
+        .from(appointmentSlots)
+        .where(eq(appointmentSlots.id, slotId))
+        .for("update");
+
+      if (!slot) {
+        throw new AppError(404, "APPOINTMENT_SLOT_NOT_FOUND", "Appointment slot not found.");
+      }
+
+      if (!isBookableAppointmentSlot(slot.status)) {
+        throw new AppError(
+          409,
+          "APPOINTMENT_SLOT_UNAVAILABLE",
+          "This appointment slot is not currently available for booking.",
+        );
+      }
+
+      const [existingBooking] = await tx
+        .select({ id: bookings.id })
+        .from(bookings)
+        .where(and(eq(bookings.slotId, slotId), eq(bookings.patientId, patientId)))
+        .limit(1);
+
+      if (existingBooking) {
+        throw new AppError(
+          409,
+          "BOOKING_ALREADY_EXISTS",
+          "The patient is already booked into this appointment slot.",
+        );
+      }
+
+      const [occupancyResult] = await tx
+        .select({ count: sql<number>`count(*)` })
+        .from(bookings)
+        .where(eq(bookings.slotId, slotId));
+
+      const occupancy = Number(occupancyResult?.count ?? 0);
+
+      if (occupancy >= slot.capacity) {
+        throw new AppError(
+          409,
+          "APPOINTMENT_SLOT_FULL",
+          "This appointment slot has reached its clinical booking capacity.",
+        );
+      }
+
+      const [inserted] = await tx
+        .insert(bookings)
+        .values({ slotId, patientId })
+        .returning({ id: bookings.id });
+
+      return inserted?.id ?? null;
+    },
+    { isolationLevel: "serializable" },
+  );
+};
+
 const performBookingTransactionWithRetry = async (
   slotId: number,
   patientId: string,
-  client: PoolClient,
   maxAttempts = 3,
 ) => {
   let attempt = 0;
@@ -253,7 +239,7 @@ const performBookingTransactionWithRetry = async (
     attempt += 1;
 
     try {
-      return await performBookingTransaction(slotId, patientId, client);
+      return await performBookingTransaction(slotId, patientId);
     } catch (error) {
       if (!isRetryableSerializationFailure(error) || attempt >= maxAttempts) {
         throw error;
@@ -281,32 +267,22 @@ export const createBookingForSlot = async (slotId: number, patientId: string) =>
     );
   }
 
-  const client = await pgPool.connect();
+  const bookingId = await performBookingTransactionWithRetry(slotId, patientId);
 
-  try {
-    const bookingId = await performBookingTransactionWithRetry(
-      slotId,
-      patientId,
-      client,
-    );
-
-    if (!bookingId) {
-      throw new AppError(500, "BOOKING_CREATE_FAILED", "Failed to create booking.");
-    }
-
-    const booking = await getBookingDetails(bookingId);
-
-    if (!booking) {
-      throw new AppError(500, "BOOKING_LOOKUP_FAILED", "Created booking could not be loaded.");
-    }
-
-    return {
-      booking,
-      bookingId,
-    };
-  } finally {
-    client.release();
+  if (!bookingId) {
+    throw new AppError(500, "BOOKING_CREATE_FAILED", "Failed to create booking.");
   }
+
+  const booking = await getBookingDetails(bookingId);
+
+  if (!booking) {
+    throw new AppError(500, "BOOKING_LOOKUP_FAILED", "Created booking could not be loaded.");
+  }
+
+  return {
+    booking,
+    bookingId,
+  };
 };
 
 export const createBookingForPortalCode = async (

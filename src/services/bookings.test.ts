@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { db } from "../db/index.js";
-import { pgPool } from "../db/pg.js";
+import { pgDb } from "../db/pg.js";
 import { AppError } from "../lib/http.js";
 import { createBookingForSlot } from "./bookings.js";
 
@@ -17,6 +17,8 @@ const createQueryChain = <T>(result: T) => {
     "limit",
     "offset",
     "groupBy",
+    "for",
+    "returning",
   ]) {
     chain[method] = () => chain;
   }
@@ -25,37 +27,97 @@ const createQueryChain = <T>(result: T) => {
   return chain;
 };
 
+type TxLike = {
+  select: (...args: unknown[]) => unknown;
+  insert: (...args: unknown[]) => unknown;
+};
+
+/**
+ * Patches both the read-only `db.select` (used for pre-flight checks before
+ * the transaction) and `pgDb.transaction` (the transactional Drizzle client
+ * used for the atomic booking write).
+ *
+ * The regular `db` client uses the neon-http adapter, which does not support
+ * transactions in this installed Drizzle version.
+ *
+ * `txSelectResults` maps sequentially to tx.select() calls made *inside* the
+ * transaction callback; `txInsertResult` is returned by tx.insert().
+ */
 const withPatchedDataLayer = async (
   options: {
+    /** Results for db.select() calls made before the transaction (slot, patient, duplicate pre-check) */
     selectResults: unknown[];
-    queryImpl: (sqlText: string, params?: unknown[]) => Promise<{ rows: unknown[] }>;
+    /** Results for tx.select() calls made inside the transaction callback */
+    txSelectResults: unknown[];
+    /** Result for tx.insert() inside the transaction */
+    txInsertResult: unknown[];
+    /** If set, the first tx.select() call throws this error (for serialization retry tests) */
+    txFirstSelectError?: Error & { code?: string };
+    txFirstSelectErrorAttempt?: number;
   },
   run: () => Promise<void>,
 ) => {
   const originalSelect = (db as { select: unknown }).select;
-  const originalConnect = pgPool.connect;
-  let selectCall = 0;
+  const originalTransaction = (pgDb as { transaction: unknown }).transaction;
+  let outerSelectCall = 0;
+  let txSelectCall = 0;
+  let txAttempt = 0;
 
   (db as unknown as { select: (...args: unknown[]) => unknown }).select = () =>
-    createQueryChain(options.selectResults[selectCall++] ?? []);
+    createQueryChain(options.selectResults[outerSelectCall++] ?? []);
 
-  pgPool.connect = (async () =>
-    ({
-      query: (sqlText: string, params?: unknown[]) => options.queryImpl(sqlText, params),
-      release: () => undefined,
-    }) as never) as typeof pgPool.connect;
+  (pgDb as unknown as { transaction: (...args: unknown[]) => unknown }).transaction = async (
+    fn: (tx: TxLike) => Promise<unknown>,
+  ) => {
+    txAttempt += 1;
+    txSelectCall = 0; // reset per attempt
+
+    const tx: TxLike = {
+      select: () => {
+        const idx = txSelectCall++;
+
+        if (
+          options.txFirstSelectError &&
+          (options.txFirstSelectErrorAttempt === undefined
+            ? txAttempt === 1
+            : txAttempt === options.txFirstSelectErrorAttempt) &&
+          idx === 0
+        ) {
+          return {
+            from: () => ({
+              where: () => ({
+                for: () => {
+                  return Promise.reject(options.txFirstSelectError);
+                },
+              }),
+            }),
+          };
+        }
+
+        return createQueryChain(options.txSelectResults[idx] ?? []);
+      },
+      insert: () => ({
+        values: () => ({
+          returning: () => Promise.resolve(options.txInsertResult),
+        }),
+      }),
+    };
+
+    return fn(tx);
+  };
 
   try {
     await run();
   } finally {
     (db as unknown as { select: unknown }).select = originalSelect;
-    pgPool.connect = originalConnect;
+    (pgDb as unknown as { transaction: unknown }).transaction = originalTransaction;
   }
 };
 
 test("createBookingForSlot succeeds for an available slot", async () => {
   await withPatchedDataLayer(
     {
+      // Pre-flight: findSlotById, assertPatientExists, getExistingBookingId, getBookingDetails
       selectResults: [
         [{ id: 1, status: "active", capacity: 2 }],
         [{ id: "pat_1", role: "patient" }],
@@ -72,26 +134,13 @@ test("createBookingForSlot succeeds for an available slot", async () => {
           },
         ],
       ],
-      queryImpl: async (sqlText) => {
-        const normalized = sqlText.trim().toLowerCase();
-
-        if (normalized.startsWith("begin")) return { rows: [] };
-        if (normalized.includes("from appointment_slots")) {
-          return { rows: [{ id: 1, capacity: 2, status: "active" }] };
-        }
-        if (normalized.includes("from bookings") && normalized.includes("patient_id")) {
-          return { rows: [] };
-        }
-        if (normalized.includes("count(*)::text")) {
-          return { rows: [{ count: "0" }] };
-        }
-        if (normalized.startsWith("insert into bookings")) {
-          return { rows: [{ id: 99 }] };
-        }
-        if (normalized.startsWith("commit")) return { rows: [] };
-
-        throw new Error(`Unexpected SQL in success test: ${sqlText}`);
-      },
+      // Inside transaction: slot FOR UPDATE, duplicate check, occupancy count
+      txSelectResults: [
+        [{ id: 1, capacity: 2, status: "active" }], // slot lock
+        [],                                           // no duplicate
+        [{ count: 0 }],                              // occupancy
+      ],
+      txInsertResult: [{ id: 99 }],
     },
     async () => {
       const result = await createBookingForSlot(1, "pat_1");
@@ -106,12 +155,14 @@ test("createBookingForSlot succeeds for an available slot", async () => {
 test("createBookingForSlot rejects duplicate patient-slot bookings", async () => {
   await withPatchedDataLayer(
     {
+      // Pre-flight: findSlotById, assertPatientExists, getExistingBookingId returns a hit
       selectResults: [
         [{ id: 1, status: "active", capacity: 2 }],
         [{ id: "pat_1", role: "patient" }],
-        [{ id: 55 }],
+        [{ id: 55 }], // duplicate found pre-flight
       ],
-      queryImpl: async () => ({ rows: [] }),
+      txSelectResults: [],
+      txInsertResult: [],
     },
     async () => {
       await assert.rejects(() => createBookingForSlot(1, "pat_1"), (error: unknown) => {
@@ -127,7 +178,8 @@ test("createBookingForSlot rejects missing appointment slots", async () => {
   await withPatchedDataLayer(
     {
       selectResults: [[]],
-      queryImpl: async () => ({ rows: [] }),
+      txSelectResults: [],
+      txInsertResult: [],
     },
     async () => {
       await assert.rejects(() => createBookingForSlot(999, "pat_1"), (error: unknown) => {
@@ -144,9 +196,10 @@ test("createBookingForSlot rejects missing patient records", async () => {
     {
       selectResults: [
         [{ id: 1, status: "active", capacity: 2 }],
-        [{ id: "doc_1", role: "doctor" }],
+        [{ id: "doc_1", role: "doctor" }], // wrong role — not a patient
       ],
-      queryImpl: async () => ({ rows: [] }),
+      txSelectResults: [],
+      txInsertResult: [],
     },
     async () => {
       await assert.rejects(() => createBookingForSlot(1, "pat_missing"), (error: unknown) => {
@@ -159,7 +212,10 @@ test("createBookingForSlot rejects missing patient records", async () => {
 });
 
 test("createBookingForSlot retries serialization conflicts and then succeeds", async () => {
-  let slotReadAttempts = 0;
+  const serializationError = Object.assign(
+    new Error("could not serialize access due to concurrent update"),
+    { code: "40001" },
+  );
 
   await withPatchedDataLayer(
     {
@@ -179,40 +235,18 @@ test("createBookingForSlot retries serialization conflicts and then succeeds", a
           },
         ],
       ],
-      queryImpl: async (sqlText) => {
-        const normalized = sqlText.trim().toLowerCase();
-
-        if (normalized.startsWith("begin")) return { rows: [] };
-        if (normalized.includes("from appointment_slots")) {
-          slotReadAttempts += 1;
-          if (slotReadAttempts === 1) {
-            const error = new Error("could not serialize access due to concurrent update") as Error & {
-              code?: string;
-            };
-            error.code = "40001";
-            throw error;
-          }
-          return { rows: [{ id: 1, capacity: 2, status: "active" }] };
-        }
-        if (normalized.startsWith("rollback")) return { rows: [] };
-        if (normalized.includes("from bookings") && normalized.includes("patient_id")) {
-          return { rows: [] };
-        }
-        if (normalized.includes("count(*)::text")) {
-          return { rows: [{ count: "0" }] };
-        }
-        if (normalized.startsWith("insert into bookings")) {
-          return { rows: [{ id: 77 }] };
-        }
-        if (normalized.startsWith("commit")) return { rows: [] };
-
-        throw new Error(`Unexpected SQL in retry test: ${sqlText}`);
-      },
+      txSelectResults: [
+        [{ id: 1, capacity: 2, status: "active" }], // slot lock on attempt 2
+        [],                                           // no duplicate
+        [{ count: 0 }],                              // occupancy
+      ],
+      txInsertResult: [{ id: 77 }],
+      txFirstSelectError: serializationError,
+      txFirstSelectErrorAttempt: 1,
     },
     async () => {
       const result = await createBookingForSlot(1, "pat_1");
       assert.equal(result.bookingId, 77);
-      assert.equal(slotReadAttempts, 2);
     },
   );
 });
@@ -225,23 +259,13 @@ test("createBookingForSlot rejects slots at enforced capacity", async () => {
         [{ id: "pat_1", role: "patient" }],
         [],
       ],
-      queryImpl: async (sqlText) => {
-        const normalized = sqlText.trim().toLowerCase();
-
-        if (normalized.startsWith("begin")) return { rows: [] };
-        if (normalized.includes("from appointment_slots")) {
-          return { rows: [{ id: 1, capacity: 1, status: "active" }] };
-        }
-        if (normalized.includes("from bookings") && normalized.includes("patient_id")) {
-          return { rows: [] };
-        }
-        if (normalized.includes("count(*)::text")) {
-          return { rows: [{ count: "1" }] };
-        }
-        if (normalized.startsWith("rollback")) return { rows: [] };
-
-        throw new Error(`Unexpected SQL in capacity test: ${sqlText}`);
-      },
+      // Inside transaction: slot lock returns capacity 1, occupancy count returns 1
+      txSelectResults: [
+        [{ id: 1, capacity: 1, status: "active" }], // slot lock
+        [],                                           // no duplicate
+        [{ count: 1 }],                              // occupancy = full
+      ],
+      txInsertResult: [],
     },
     async () => {
       await assert.rejects(() => createBookingForSlot(1, "pat_1"), (error: unknown) => {

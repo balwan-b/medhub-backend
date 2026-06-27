@@ -11,7 +11,6 @@ import {
   medicalServices,
   user,
   verification,
-  session,
 } from "../db/schema/index.js";
 
 type DemoCredentialUser = {
@@ -23,40 +22,46 @@ type DemoCredentialUser = {
   image?: string;
 };
 
+const demoPasswords = {
+  admin: process.env.MEDHUB_DEMO_ADMIN_PASSWORD ?? "MedHubAdmin123!",
+  doctor: process.env.MEDHUB_DEMO_DOCTOR_PASSWORD ?? "MedHubDoctor123!",
+  patient: process.env.MEDHUB_DEMO_PATIENT_PASSWORD ?? "MedHubPatient123!",
+} as const;
+
 const demoUsers: DemoCredentialUser[] = [
   {
     id: "admin_demo_1",
     name: "Avery Admin",
     email: "admin@medhub.demo",
-    password: "MedHubAdmin123!",
+    password: demoPasswords.admin,
     role: "admin",
   },
   {
     id: "doctor_demo_1",
     name: "Dr. Maya Rao",
     email: "maya.rao@medhub.demo",
-    password: "MedHubDoctor123!",
+    password: demoPasswords.doctor,
     role: "doctor",
   },
   {
     id: "doctor_demo_2",
     name: "Dr. Arjun Mehta",
     email: "arjun.mehta@medhub.demo",
-    password: "MedHubDoctor123!",
+    password: demoPasswords.doctor,
     role: "doctor",
   },
   {
     id: "patient_demo_1",
     name: "Priya Sharma",
     email: "priya.sharma@medhub.demo",
-    password: "MedHubPatient123!",
+    password: demoPasswords.patient,
     role: "patient",
   },
   {
     id: "patient_demo_2",
     name: "Rahul Verma",
     email: "rahul.verma@medhub.demo",
-    password: "MedHubPatient123!",
+    password: demoPasswords.patient,
     role: "patient",
   },
 ];
@@ -229,12 +234,13 @@ const main = async () => {
     await seedClinicalData();
     await seedVerificationData();
 
-    console.log("MedHub database reset complete. Demo users:");
+    console.log("MedHub database reset complete. Seeded local demo accounts:");
     for (const demoUser of demoUsers) {
-      console.log(
-        `- ${demoUser.role}: ${demoUser.email} / ${demoUser.password}`,
-      );
+      console.log(`- ${demoUser.role}: ${demoUser.email}`);
     }
+    console.log(
+      "Override local-only demo passwords with MEDHUB_DEMO_ADMIN_PASSWORD, MEDHUB_DEMO_DOCTOR_PASSWORD, and MEDHUB_DEMO_PATIENT_PASSWORD when needed.",
+    );
   } finally {
     await pgPool.end();
   }

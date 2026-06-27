@@ -1,7 +1,11 @@
 import express from "express";
 
-import { auditError, auditInfo } from "../lib/audit.js";
-import { asAppError, buildClientErrorResponse } from "../lib/http.js";
+import { auditInfo } from "../lib/audit.js";
+import { asyncHandler } from "../lib/async-handler.js";
+import {
+  buildPaginatedResponse,
+  buildDataResponse,
+} from "../lib/api-response.js";
 import {
   createDepartmentRecord,
   getDepartmentDetail,
@@ -13,8 +17,9 @@ import {
 
 const router = express.Router();
 
-router.get("/", async (req, res) => {
-  try {
+router.get(
+  "/",
+  asyncHandler(async (req, res) => {
     const result = await listDepartments(req);
 
     auditInfo(req, "DEPARTMENTS_LIST_READ", "department", {
@@ -23,16 +28,22 @@ router.get("/", async (req, res) => {
       limit: result.pagination.limit,
     });
 
-    res.status(200).json(result);
-  } catch (error) {
-    auditError(req, "DEPARTMENTS_LIST_READ_FAILED", error, "department");
-    const response = buildClientErrorResponse(asAppError(error));
-    res.status(response.statusCode).json(response.body);
-  }
-});
+    res
+      .status(200)
+      .json(
+        buildPaginatedResponse(
+          result.data,
+          result.pagination.page,
+          result.pagination.limit,
+          result.pagination.total,
+        ),
+      );
+  }),
+);
 
-router.post("/", async (req, res) => {
-  try {
+router.post(
+  "/",
+  asyncHandler(async (req, res) => {
     const createdDepartment = await createDepartmentRecord(
       req,
       req.body as Record<string, unknown>,
@@ -43,16 +54,13 @@ router.post("/", async (req, res) => {
       code: createdDepartment.code,
     });
 
-    res.status(201).json({ data: createdDepartment });
-  } catch (error) {
-    auditError(req, "DEPARTMENT_CREATE_FAILED", error, "department");
-    const response = buildClientErrorResponse(asAppError(error));
-    res.status(response.statusCode).json(response.body);
-  }
-});
+    res.status(201).json(buildDataResponse(createdDepartment));
+  }),
+);
 
-router.get("/:id", async (req, res) => {
-  try {
+router.get(
+  "/:id",
+  asyncHandler(async (req, res) => {
     const result = await getDepartmentDetail(req, req.params.id);
 
     auditInfo(req, "DEPARTMENT_DETAIL_READ", "department", {
@@ -60,15 +68,12 @@ router.get("/:id", async (req, res) => {
     });
 
     res.status(200).json(result);
-  } catch (error) {
-    auditError(req, "DEPARTMENT_DETAIL_READ_FAILED", error, "department");
-    const response = buildClientErrorResponse(asAppError(error));
-    res.status(response.statusCode).json(response.body);
-  }
-});
+  }),
+);
 
-router.get("/:id/medical-services", async (req, res) => {
-  try {
+router.get(
+  "/:id/medical-services",
+  asyncHandler(async (req, res) => {
     const result = await listDepartmentMedicalServices(req, req.params.id);
 
     auditInfo(req, "DEPARTMENT_MEDICAL_SERVICES_READ", "medical_service", {
@@ -77,16 +82,22 @@ router.get("/:id/medical-services", async (req, res) => {
       limit: result.pagination.limit,
     });
 
-    res.status(200).json(result);
-  } catch (error) {
-    auditError(req, "DEPARTMENT_MEDICAL_SERVICES_READ_FAILED", error, "medical_service");
-    const response = buildClientErrorResponse(asAppError(error));
-    res.status(response.statusCode).json(response.body);
-  }
-});
+    res
+      .status(200)
+      .json(
+        buildPaginatedResponse(
+          result.data,
+          result.pagination.page,
+          result.pagination.limit,
+          result.pagination.total,
+        ),
+      );
+  }),
+);
 
-router.get("/:id/appointment-slots", async (req, res) => {
-  try {
+router.get(
+  "/:id/appointment-slots",
+  asyncHandler(async (req, res) => {
     const result = await listDepartmentAppointmentSlots(req, req.params.id);
 
     auditInfo(req, "DEPARTMENT_APPOINTMENT_SLOTS_READ", "appointment_slot", {
@@ -95,16 +106,22 @@ router.get("/:id/appointment-slots", async (req, res) => {
       limit: result.pagination.limit,
     });
 
-    res.status(200).json(result);
-  } catch (error) {
-    auditError(req, "DEPARTMENT_APPOINTMENT_SLOTS_READ_FAILED", error, "appointment_slot");
-    const response = buildClientErrorResponse(asAppError(error));
-    res.status(response.statusCode).json(response.body);
-  }
-});
+    res
+      .status(200)
+      .json(
+        buildPaginatedResponse(
+          result.data,
+          result.pagination.page,
+          result.pagination.limit,
+          result.pagination.total,
+        ),
+      );
+  }),
+);
 
-router.get("/:id/users", async (req, res) => {
-  try {
+router.get(
+  "/:id/users",
+  asyncHandler(async (req, res) => {
     const result = await listDepartmentUsers(req, req.params.id);
 
     auditInfo(req, "DEPARTMENT_USERS_READ", "user", {
@@ -115,15 +132,17 @@ router.get("/:id/users", async (req, res) => {
       limit: result.pagination.limit,
     });
 
-    res.status(200).json({
-      data: result.data,
-      pagination: result.pagination,
-    });
-  } catch (error) {
-    auditError(req, "DEPARTMENT_USERS_READ_FAILED", error, "user");
-    const response = buildClientErrorResponse(asAppError(error));
-    res.status(response.statusCode).json(response.body);
-  }
-});
+    res
+      .status(200)
+      .json(
+        buildPaginatedResponse(
+          result.data,
+          result.pagination.page,
+          result.pagination.limit,
+          result.pagination.total,
+        ),
+      );
+  }),
+);
 
 export default router;

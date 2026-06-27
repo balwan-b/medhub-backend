@@ -1,7 +1,11 @@
 import express from "express";
 
-import { auditError, auditInfo } from "../lib/audit.js";
-import { asAppError, buildClientErrorResponse } from "../lib/http.js";
+import { auditInfo } from "../lib/audit.js";
+import { asyncHandler } from "../lib/async-handler.js";
+import {
+  buildPaginatedResponse,
+  buildDataResponse,
+} from "../lib/api-response.js";
 import {
   createMedicalServiceRecord,
   getMedicalServiceDetail,
@@ -10,8 +14,9 @@ import {
 
 const router = express.Router();
 
-router.get("/", async (req, res) => {
-  try {
+router.get(
+  "/",
+  asyncHandler(async (req, res) => {
     const result = await listMedicalServices(req);
 
     auditInfo(req, "MEDICAL_SERVICES_LIST_READ", "medical_service", {
@@ -20,16 +25,22 @@ router.get("/", async (req, res) => {
       limit: result.pagination.limit,
     });
 
-    res.status(200).json(result);
-  } catch (error) {
-    auditError(req, "MEDICAL_SERVICES_LIST_FAILED", error, "medical_service");
-    const response = buildClientErrorResponse(asAppError(error));
-    res.status(response.statusCode).json(response.body);
-  }
-});
+    res
+      .status(200)
+      .json(
+        buildPaginatedResponse(
+          result.data,
+          result.pagination.page,
+          result.pagination.limit,
+          result.pagination.total,
+        ),
+      );
+  }),
+);
 
-router.post("/", async (req, res) => {
-  try {
+router.post(
+  "/",
+  asyncHandler(async (req, res) => {
     const createdService = await createMedicalServiceRecord(
       req,
       req.body as Record<string, unknown>,
@@ -40,16 +51,13 @@ router.post("/", async (req, res) => {
       code: createdService.code,
     });
 
-    res.status(201).json({ data: createdService });
-  } catch (error) {
-    auditError(req, "MEDICAL_SERVICE_CREATE_FAILED", error, "medical_service");
-    const response = buildClientErrorResponse(asAppError(error));
-    res.status(response.statusCode).json(response.body);
-  }
-});
+    res.status(201).json(buildDataResponse(createdService));
+  }),
+);
 
-router.get("/:id", async (req, res) => {
-  try {
+router.get(
+  "/:id",
+  asyncHandler(async (req, res) => {
     const result = await getMedicalServiceDetail(req, req.params.id);
 
     auditInfo(req, "MEDICAL_SERVICE_READ", "medical_service", {
@@ -58,11 +66,7 @@ router.get("/:id", async (req, res) => {
     });
 
     res.status(200).json(result);
-  } catch (error) {
-    auditError(req, "MEDICAL_SERVICE_READ_FAILED", error, "medical_service");
-    const response = buildClientErrorResponse(asAppError(error));
-    res.status(response.statusCode).json(response.body);
-  }
-});
+  }),
+);
 
 export default router;

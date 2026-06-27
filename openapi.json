@@ -1,0 +1,35 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "MedHub API",
+    "version": "1.0.0",
+    "description": "Minimal OpenAPI spec for MedHub backend (partial)."
+  },
+  "paths": {
+    "/api/stats/overview": {
+      "get": {
+        "summary": "Get admin/doctor overview stats",
+        "responses": {
+          "200": {
+            "description": "Overview stats",
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bookings": {
+      "get": {
+        "summary": "List bookings",
+        "responses": { "200": { "description": "Listing" } }
+      },
+      "post": {
+        "summary": "Create booking",
+        "responses": { "201": { "description": "Created" } }
+      }
+    }
+  }
+}

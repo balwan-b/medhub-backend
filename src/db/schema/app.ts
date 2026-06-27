@@ -36,19 +36,25 @@ export const departments = pgTable("departments", {
 });
 
 // 2. Medical Services (Echo Cardiogram, General Checkup)
-export const medicalServices = pgTable("medical_services", {
-  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+export const medicalServices = pgTable(
+  "medical_services",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 
-  departmentId: integer("department_id")
-    .notNull()
-    .references(() => departments.id, { onDelete: "restrict" }),
+    departmentId: integer("department_id")
+      .notNull()
+      .references(() => departments.id, { onDelete: "restrict" }),
 
-  name: varchar("name", { length: 255 }).notNull(),
-  code: varchar("code", { length: 50 }).notNull().unique(), // e.g., "ECHO-V1"
-  description: text("description"),
+    name: varchar("name", { length: 255 }).notNull(),
+    code: varchar("code", { length: 50 }).notNull().unique(), // e.g., "ECHO-V1"
+    description: text("description"),
 
-  ...timestamps,
-});
+    ...timestamps,
+  },
+  (table) => ({
+    departmentIdIdx: index("services_department_id_idx").on(table.departmentId),
+  }),
+);
 
 // 3. Appointment Slots / Shifts
 // This is a session managed by a Doctor where Patients book slots
